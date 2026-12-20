@@ -2,3 +2,7 @@
 *.log
 /node_modules/
 /build/
+/test_build/
+/sfml_game
+/sfml_game_test
+/libs/logging/loggingFiles/

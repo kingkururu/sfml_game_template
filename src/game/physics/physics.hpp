@@ -24,26 +24,11 @@ namespace physics{
 
         void clear();
 
+        // the quadtree only stores non-owning pointers; the sprite stays owned by the unique_ptr
         template<typename SpriteType> void insert(std::unique_ptr<SpriteType>& obj) { 
-            try {
-                // If no child nodes exist, add the object to this node
-                if (nodes.empty()) {
-                    objects.push_back(obj.get());
-                    log_info("Sprite inserted into quadtree node.");
-                } else {
-                    // Check which child node the object belongs to
-                    for (auto& node : nodes) {
-                        if (node->bounds.contains(obj->returnSpritesShape().getPosition())) {
-                            node->insert(obj);
-                            log_info("Sprite inserted into child node.");
-                            return;
-                        }
-                    }
-                }
-            } catch (const std::exception& e) {
-                log_error("Error during insert: " + std::string(e.what()));
-            }
+            if (obj) insert(static_cast<Sprite*>(obj.get()));
         }
+        void insert(Sprite* obj);
 
         std::vector<Sprite*> query(const sf::FloatRect& area) const;
         void subdivide();
@@ -51,6 +36,8 @@ namespace physics{
         void update(); 
 
      private:
+        void collectMovingSprites(std::vector<Sprite*>& movingSprites); // removes moving sprites from this node and its children
+
         size_t maxObjects;
         size_t maxLevels;
         size_t level;
@@ -62,7 +49,7 @@ namespace physics{
 
     struct RaycastResult {
         std::vector<float> collisionTimes;
-        int counter; 
+        int counter {}; 
     };    
     extern RaycastResult cachedRaycastResult; 
 
@@ -157,19 +144,16 @@ namespace physics{
 
     template<typename ObjType1, typename ObjType2>
     bool collisionHelper(ObjType1&& obj1, ObjType2&& obj2) { // for sprive vs. non-sprite
-        auto getSprite = [](auto&& obj1) -> auto& {
-            if constexpr (std::is_pointer_v<std::decay_t<decltype(obj1)>>) {
-                return *obj1; // Dereference unique_ptr or raw pointer
-            } else {
-                return obj1; // Direct reference if it's an object
-            }
-        };
+        if (!obj1) {
+            log_warning("First object is missing in collision detection");
+            return false;
+        }
 
-        // Retrieve references to obj1 and obj2
-        auto& sprite1 = getSprite(std::forward<ObjType1>(obj1));
+        // obj1 is a unique_ptr or raw pointer to a sprite; both are used through operator->
+        auto& sprite1 = obj1;
         CollisionData data1 = extractCollisionData(sprite1);
 
-        if constexpr (std::is_same_v<std::decay_t<ObjType2>, sf::Vector2f>) { // mouse 
+        if constexpr (std::is_same_v<std::decay_t<ObjType2>, sf::Vector2f> || std::is_same_v<std::decay_t<ObjType2>, sf::Vector2i>) { // mouse (MetaComponents::mouseClickedPosition is a Vector2i)
             sf::Vector2f position2(static_cast<float>(obj2.x), static_cast<float>(obj2.y));
             sf::Vector2f size2(1.0f, 1.0f);
 
@@ -217,15 +201,9 @@ namespace physics{
             return false;
         }
 
-        // Helper function for handling unique_ptr<DerivedSprite> or Sprite directly
-        auto getSprite = [](auto&& obj) -> auto& {
-            if constexpr (std::is_pointer_v<std::decay_t<decltype(obj)>>) return *obj; // Dereference unique_ptr or raw pointer
-            else return obj; // Direct reference if it's an object
-        };
-
-        // Retrieve references to obj1 and obj2
-        auto& sprite1 = getSprite(std::forward<ObjType1>(obj1));
-        auto& sprite2 = getSprite(std::forward<ObjType2>(obj2));
+        // obj1 and obj2 are unique_ptrs or raw pointers to sprites; both are used through operator->
+        auto& sprite1 = obj1;
+        auto& sprite2 = obj2;
         CollisionData data1 = extractCollisionData(sprite1);
         CollisionData data2 = extractCollisionData(sprite2);
 
@@ -238,7 +216,7 @@ namespace physics{
             } else if constexpr (std::is_invocable_v<CollisionType, sf::Vector2f, sf::Vector2f, float, sf::FloatRect, sf::Vector2f>) { // raycast pre-collision
                 if (!cachedRaycastResult.counter) {
                     return collisionFunc(data1.position, data1.direction, data1.speed, data1.bounds, data1.acceleration, data2.position, data2.direction, data2.speed, data2.bounds, data2.acceleration);
-                } else if (timeElapsed > cachedRaycastResult.collisionTimes[counterIndex]) {
+                } else if (counterIndex < cachedRaycastResult.collisionTimes.size() && timeElapsed > cachedRaycastResult.collisionTimes[counterIndex]) {
                     cachedRaycastResult.counter = 0;
                     return true;
                 }
@@ -249,15 +227,13 @@ namespace physics{
         };
 
          if(quadtree){
+            // broad phase: only run the narrow check if sprite2 is near sprite1 in the quadtree
+            const Sprite* target2 = &*sprite2;
+            if (&*sprite1 == target2) return false; // Skip self-collision checks
+
             auto potentialColliders1 = quadtree->query(sprite1->returnSpritesShape().getGlobalBounds());
-            auto potentialColliders2 = quadtree->query(sprite2->returnSpritesShape().getGlobalBounds());
-
-            if (potentialColliders1.empty() || potentialColliders2.empty()) return false;
-
             for (const auto& collider1 : potentialColliders1) {
-                for (const auto& collider2 : potentialColliders2) {
-                    if (collider1 == collider2) continue;  // Skip self-collision checks
-                    
+                if (collider1 == target2) {
                     return collisionLambda(data1, data2, collisionFunc);
                 }
             }

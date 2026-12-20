@@ -26,7 +26,7 @@ public:
     void setVisibleState(bool VisibleState){ visibleState = VisibleState; }
     void updateText(const std::string& newText); 
     unsigned int getSize() const { return size; }
-    void setSize(int newSize){ text->setCharacterSize(newSize); }
+    void setSize(unsigned int newSize){ size = newSize; if (text) text->setCharacterSize(newSize); }
     
     virtual void draw(sf::RenderTarget& target, sf::RenderStates states) const override { if (visibleState && text) target.draw(*text, states); }
 

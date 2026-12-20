@@ -80,6 +80,10 @@ Background::Background(sf::Vector2f position, sf::Vector2f scale, std::weak_ptr<
  
  // Updates the background to move in a specified direction; need to fix it later cus the forth sprite doesn't wrap properly 
 void Background::updateBackground(float speed, SpriteComponents::Direction primaryDirection, SpriteComponents::Direction secondaryDirection) {
+    if (!spriteCreated || !spriteCreated2 || !spriteCreated3) {
+        log_warning("\tUnable to update background because background sprites don't exist");
+        return;
+    }
     // Get the global bounds of the view
     sf::FloatRect viewBounds(
         MetaComponents::view.getCenter().x - MetaComponents::view.getSize().x / 2,
@@ -158,7 +162,7 @@ void Background::draw(sf::RenderTarget& target, sf::RenderStates states) const {
 // sets cut-out rect for sprite animation 
 void Animated::setRects(int animNum){
     try {
-        if (animNum < 0 || animNum > indexMax) {
+        if (animNum < 0 || animNum >= indexMax || animNum >= static_cast<int>(animationRects.size())) {
             throw std::out_of_range("Animation index out of range.");
         }
         spriteCreated->setTextureRect(animationRects[animNum]);    
@@ -192,8 +196,8 @@ void Animated::changeAnimation() {
 
 float Animated::getRadius() const {
     if (!spriteCreated) {
-        return 0.0f;  
         log_warning("\tUnable to get sprite's radius because sprite doesn't exist"); 
+        return 0.0f;  
     }
     sf::IntRect rect = getRects();  // Retrieve the sf::IntRect for the sprite
     
@@ -211,9 +215,19 @@ float Animated::getRadius() const {
 // updates position to be assigned most recent position 
 void Sprite::updateVisibility() {
     try {
-            // under some condition 
+        if (!spriteCreated || !visibleState) return;
+
+        // hide the sprite once it is completely outside of the current view
+        sf::FloatRect viewBounds(
+            MetaComponents::view.getCenter().x - MetaComponents::view.getSize().x / 2,
+            MetaComponents::view.getCenter().y - MetaComponents::view.getSize().y / 2,
+            MetaComponents::view.getSize().x,
+            MetaComponents::view.getSize().y
+        );
+        if (!viewBounds.intersects(spriteCreated->getGlobalBounds())) {
             setVisibleState(false);
             log_info("Sprite moved out of bounds and is no longer visible.");
+        }
     }
     catch (const std::exception& e) {
         log_error("Error in updating position: " + std::string(e.what()));
@@ -246,6 +260,6 @@ std::shared_ptr<sf::Uint8[]> const Animated::getBitmask(size_t index) const {
     } 
     catch (const std::exception& e) {
         log_error("Error in getBitmask: " + std::string(e.what()) + " | Requested index: " + std::to_string(index));
-        throw;  // Rethrow the exception for further handling if necessary
+        return nullptr; // sprites without bitmasks are still valid for non pixel-perfect collisions
     }
 }

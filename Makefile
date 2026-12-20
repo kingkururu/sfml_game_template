@@ -1,4 +1,6 @@
 # Compiler and linker settings
+.DEFAULT_GOAL := all
+
 CXX := clang++
 
 # Compiler flags
@@ -11,12 +13,12 @@ CXXFLAGS := -std=c++17 -Wall \
 HOMEBREW_PREFIX ?= /opt/homebrew
 SPDLOG_INCLUDE ?= $(HOMEBREW_PREFIX)/opt/spdlog/include
 FMT_INCLUDE ?= $(HOMEBREW_PREFIX)/opt/fmt/include
-SFML_INCLUDE ?= $(HOMEBREW_PREFIX)/opt/sfml/include
+SFML_INCLUDE ?= $(HOMEBREW_PREFIX)/opt/sfml@2/include
 CATCH2_INCLUDE ?= $(HOMEBREW_PREFIX)/opt/catch2/include
 SPDLOG_LIB ?= $(HOMEBREW_PREFIX)/opt/spdlog/lib
 FMT_LIB ?= $(HOMEBREW_PREFIX)/opt/fmt/lib
-SFML_LIB ?= $(HOMEBREW_PREFIX)/opt/sfml/lib
-YAML_INCLUDE ?= $(HOMEBREW_PREFIX)/Cellar/yaml-cpp/0.8.0/include
+SFML_LIB ?= $(HOMEBREW_PREFIX)/opt/sfml@2/lib
+YAML_INCLUDE ?= $(HOMEBREW_PREFIX)/opt/yaml-cpp/include
 
 # Include paths for Homebrew libraries
 BREW_INCLUDE_FLAGS := -I$(SPDLOG_INCLUDE) -I$(FMT_INCLUDE) -I$(SFML_INCLUDE) -I$(CATCH2_INCLUDE) -I$(YAML_INCLUDE)
@@ -86,7 +88,7 @@ COPY_CONFIG:
 TARGET := sfml_game
 TEST_TARGET := sfml_game_test
 
-.PHONY: all install_deps build clean test run
+.PHONY: all install_deps build clean test run COPY_CONFIG
 
 # Default target (build the main application)
 all: $(TARGET)
@@ -95,7 +97,7 @@ all: $(TARGET)
 install_deps:
 	@brew list spdlog >/dev/null 2>&1 || (echo "Installing spdlog..."; brew install spdlog)
 	@brew list fmt >/dev/null 2>&1 || (echo "Installing fmt..."; brew install fmt)
-	@brew list sfml >/dev/null 2>&1 || (echo "Installing sfml..."; brew install sfml)
+	@brew list sfml@2 >/dev/null 2>&1 || (echo "Installing sfml@2..."; brew install sfml@2)
 	@brew list yaml-cpp >/dev/null 2>&1 || (echo "Installing yaml-cpp..."; brew install yaml-cpp) 
 	@brew list catch2 >/dev/null 2>&1 || (echo "Installing catch2..."; brew install catch2)
 
