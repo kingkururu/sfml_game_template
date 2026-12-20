@@ -200,6 +200,34 @@ namespace physics {
         }
     }
 
+    // jumps up and lands back on the height the jump started from
+    sf::Vector2f jumpToSurface(float& elapsedTime, float speed, sf::Vector2f originalPos, sf::Vector2f acceleration){
+        static sf::Vector2f startPos {}; // start position of the current jump
+        static bool jumpInProgress = false;
+        if (!jumpInProgress) { // Save the start position at the beginning of every jump
+            startPos = originalPos;
+            jumpInProgress = true;
+        }
+        float jumpDuration = 0.4f; 
+
+        if (elapsedTime <= jumpDuration) {
+            float jumpHeight = speed * acceleration.y * gravity;
+
+            if (elapsedTime <= (jumpDuration / 2.0f)) {
+                originalPos.y = startPos.y - (jumpHeight * (elapsedTime / (jumpDuration / 2.0f)));
+            } else {
+                originalPos.y = startPos.y - jumpHeight + (jumpHeight * ((elapsedTime - (jumpDuration / 2.0f)) / (jumpDuration / 2.0f)));
+            }
+        } else {
+            // Reset jump state
+            FlagSystem::flagEvents.spacePressed = false;
+            elapsedTime = 0.0f;
+            originalPos.y = startPos.y; // Land back on the starting height
+            jumpInProgress = false;
+        }
+        return originalPos;
+    }
+
 // collisions 
     // circle collision 
     bool circleCollision(sf::Vector2f pos1, float radius1, sf::Vector2f pos2, float radius2) {
@@ -321,17 +349,23 @@ namespace physics {
     }
 
     bool pixelPerfectCollision( const std::shared_ptr<sf::Uint8[]>& bitmask1, const sf::Vector2f& position1, const sf::Vector2f& size1,
-                                const std::shared_ptr<sf::Uint8[]>& bitmask2, const sf::Vector2f& position2, const sf::Vector2f& size2) {
+                                const std::shared_ptr<sf::Uint8[]>& bitmask2, const sf::Vector2f& position2, const sf::Vector2f& size2,
+                                const sf::Vector2f& scale1, const sf::Vector2f& scale2) {
 
         if (!bitmask1 || !bitmask2) {
             log_warning("Missing bitmask in pixel perfect collision");
             return false;
         }
 
-        // Helper function to read one pixel from a bitmask made by Constants::createBitmask (1 bit per pixel, LSB first)
-        auto isPixelSolid = [](const std::shared_ptr<sf::Uint8[]>& bitmask, const sf::Vector2f& size, int x, int y) -> bool {
-            int width = static_cast<int>(size.x);
-            int height = static_cast<int>(size.y);
+        // Helper function to read one pixel from a bitmask made by Constants::createBitmask (1 bit per pixel, LSB first).
+        // size is the sprite's on-screen size; dividing by scale maps it back to the unscaled texture pixels of the bitmask
+        auto isPixelSolid = [](const std::shared_ptr<sf::Uint8[]>& bitmask, const sf::Vector2f& size, const sf::Vector2f& scale, float worldX, float worldY) -> bool {
+            float scaleX = std::abs(scale.x) > 0.0f ? std::abs(scale.x) : 1.0f;
+            float scaleY = std::abs(scale.y) > 0.0f ? std::abs(scale.y) : 1.0f;
+            int width = static_cast<int>(std::lround(size.x / scaleX));
+            int height = static_cast<int>(std::lround(size.y / scaleY));
+            int x = static_cast<int>(std::floor(worldX / scaleX));
+            int y = static_cast<int>(std::floor(worldY / scaleY));
             if (x < 0 || y < 0 || x >= width || y >= height) return false;
             int bitIndex = y * width + x;
             return (bitmask[bitIndex / 8] >> (bitIndex % 8)) & 1;
@@ -349,14 +383,14 @@ namespace physics {
         // Check each pixel in the overlapping area
         for (int y = static_cast<int>(top); y < static_cast<int>(bottom); ++y) {
             for (int x = static_cast<int>(left); x < static_cast<int>(right); ++x) {
-                // Calculate the position in each bitmask
-                int x1 = x - static_cast<int>(position1.x);
-                int y1 = y - static_cast<int>(position1.y);
-                int x2 = x - static_cast<int>(position2.x);
-                int y2 = y - static_cast<int>(position2.y);
+                // Calculate the position inside each sprite (sampling the pixel center)
+                float x1 = x + 0.5f - position1.x;
+                float y1 = y + 0.5f - position1.y;
+                float x2 = x + 0.5f - position2.x;
+                float y2 = y + 0.5f - position2.y;
 
                 // Check if both pixels are non-transparent
-                if (isPixelSolid(bitmask1, size1, x1, y1) && isPixelSolid(bitmask2, size2, x2, y2)) {
+                if (isPixelSolid(bitmask1, size1, scale1, x1, y1) && isPixelSolid(bitmask2, size2, scale2, x2, y2)) {
                 // std::cout << "Collision detected at pixel (" << x << ", " << y << ")" << std::endl;
                     return true; // Collision detected
                 }

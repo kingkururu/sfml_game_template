@@ -49,7 +49,7 @@ TileMap::TileMap(std::shared_ptr<Tile>* tileTypesArray, unsigned int tileTypesNu
     : tileTypesNumber(tileTypesNumber), tileMapWidth(tileMapWidth), tileMapHeight(tileMapHeight), tileWidth(tileWidth), tileHeight(tileHeight), tileMapPosition(tileMapPosition) {
 
     try{
-        tiles.reserve( tileMapWidth * tileMapHeight ); 
+        tiles.resize( tileMapWidth * tileMapHeight ); // one slot per grid cell (nullptr = empty) so index = y * width + x always holds
 
         std::ifstream fileStream(filePath);
         
@@ -71,7 +71,7 @@ TileMap::TileMap(std::shared_ptr<Tile>* tileTypesArray, unsigned int tileTypesNu
                 if (tileIndex < tileTypesNumber) {
                     auto tile = tileTypesArray[tileIndex]->clone();
                     tile->getTileSprite().setPosition(tileMapPosition.x + currentX * tileWidth, tileMapPosition.y + currentY * tileHeight); 
-                    tiles.emplace_back(std::move(tile));
+                    tiles[currentY * tileMapWidth + currentX] = std::move(tile);
                     
                 } else {
                     throw std::out_of_range("Tile index out of bounds: " + std::to_string(tileIndex));

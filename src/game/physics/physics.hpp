@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <SFML/Graphics.hpp>
 #include <math.h>
+#include <cmath>
 #include <functional> 
 #include <utility>
 
@@ -107,7 +108,8 @@ namespace physics{
     bool boundingBoxCollision(const sf::Vector2f &position1, const sf::Vector2f& size1, const sf::Vector2f &position2, const sf::Vector2f& size2);
     //pixel perfect collision
     bool pixelPerfectCollision( const std::shared_ptr<sf::Uint8[]> &bitmask1, const sf::Vector2f &position1, const sf::Vector2f &size1,
-                                const std::shared_ptr<sf::Uint8[]> &bitmask2, const sf::Vector2f &position2, const sf::Vector2f &size2);  
+                                const std::shared_ptr<sf::Uint8[]> &bitmask2, const sf::Vector2f &position2, const sf::Vector2f &size2,
+                                const sf::Vector2f &scale1 = {1.0f, 1.0f}, const sf::Vector2f &scale2 = {1.0f, 1.0f});  
     
      struct CollisionData {
         sf::Vector2f position;
@@ -116,6 +118,7 @@ namespace physics{
         float speed;
         sf::Vector2f acceleration;
         sf::Vector2f size;
+        sf::Vector2f scale {1.0f, 1.0f}; // sprite scale (bitmasks are made from unscaled texture pixels)
         std::shared_ptr<sf::Uint8[]> bitmask; // for bitmask-based collision
         sf::FloatRect bounds;
     };
@@ -124,6 +127,7 @@ namespace physics{
     CollisionData extractCollisionData(Sprite&& sprite) {
         CollisionData data;
         data.bounds = sprite->returnSpritesShape().getGlobalBounds();
+        data.scale = sprite->returnSpritesShape().getScale();
         data.position = sprite->getSpritePos();
         data.radius = sprite->getRadius();
         data.direction = sprite->getDirectionVector();
@@ -133,7 +137,7 @@ namespace physics{
         if (sprite->isAnimated()) {
             sf::IntRect rect = sprite->getRects();
             data.position = {data.bounds.left, data.bounds.top};
-            data.size = {static_cast<float>(rect.width), static_cast<float>(rect.height)};
+            data.size = {static_cast<float>(rect.width) * std::abs(data.scale.x), static_cast<float>(rect.height) * std::abs(data.scale.y)}; // world size of the current frame
         } else {
             data.size = {data.bounds.width, data.bounds.height};
         }
@@ -220,8 +224,8 @@ namespace physics{
                     cachedRaycastResult.counter = 0;
                     return true;
                 }
-            } else if constexpr (std::is_invocable_v<CollisionType, std::shared_ptr<sf::Uint8[]>, sf::Vector2f, sf::Vector2f, std::shared_ptr<sf::Uint8[]>, sf::Vector2f, sf::Vector2f>) { // pixel perfect collision
-                return collisionFunc(data1.bitmask, data1.position, data1.size, data2.bitmask, data2.position, data2.size);
+            } else if constexpr (std::is_invocable_v<CollisionType, std::shared_ptr<sf::Uint8[]>, sf::Vector2f, sf::Vector2f, std::shared_ptr<sf::Uint8[]>, sf::Vector2f, sf::Vector2f, sf::Vector2f, sf::Vector2f>) { // pixel perfect collision
+                return collisionFunc(data1.bitmask, data1.position, data1.size, data2.bitmask, data2.position, data2.size, data1.scale, data2.scale);
             }
             return false; // No collision detected
         };

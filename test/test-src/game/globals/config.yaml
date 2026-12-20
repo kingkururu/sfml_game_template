@@ -53,7 +53,7 @@ sprites:
       y: 0.2
     index_max: 12 # number of total images for animation 
     animation_rows: 2 # number of rows for animation 
-    path: "test/test-assets/sprites/png/player.png"
+    path: "test/test-assets/sprites/png/Player.png"
     position:
       x: 200.0 # pixels 
       y: 400.0 # pixels 

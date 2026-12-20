@@ -49,6 +49,7 @@ namespace SpriteComponents {
 namespace Constants {
     // make random position function (random from upper right corner)
     sf::Vector2f makeRandomPosition(){
+        if (SCREEN_WIDTH < 2) return {0.0f, 0.0f}; // config not loaded; avoid modulo by zero
         float xPos = static_cast<float>(SCREEN_WIDTH - std::rand() % static_cast<int>(SCREEN_WIDTH / 2));
         float yPos = 0.0f;
         return sf::Vector2f{ xPos, yPos }; 

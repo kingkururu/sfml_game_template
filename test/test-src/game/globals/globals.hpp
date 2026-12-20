@@ -163,7 +163,7 @@ namespace FlagSystem {
         bool spacePressed; 
         bool mouseClicked;
 
-        FlagEvents() : wPressed(false), aPressed(false), sPressed(false), dPressed(false), bPressed(false), spacePressed(false), mouseClicked(false) {}
+        FlagEvents() : gameEnd(false), wPressed(false), aPressed(false), sPressed(false), dPressed(false), bPressed(false), spacePressed(false), mouseClicked(false) {}
 
         // resets every flag
         void resetFlags() {
@@ -191,8 +191,7 @@ namespace FlagSystem {
         SceneEvents() : sceneEnd(false), sceneStart(false) {} 
 
         void resetFlags() {
-            log_error("failed resetting scene Flags");
-            std::memset(this, 0, sizeof(*this));
+            sceneEnd = sceneStart = false;
             log_info("Reset sceneEvents flags");
         }
     };
@@ -206,8 +205,7 @@ namespace FlagSystem {
         GameSceneEvents1() : sceneEnd(false), sceneStart(true), playerJumping(false), playerFalling(false) {} 
 
         void resetFlags() {
-            log_error("failed resetting scene Flags");
-            std::memset(this, 0, sizeof(*this));
+            sceneEnd = sceneStart = playerJumping = playerFalling = false;
             log_info("Reset GameSceneEvents1 flags");
         }
     };

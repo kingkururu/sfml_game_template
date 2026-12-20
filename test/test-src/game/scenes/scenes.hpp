@@ -12,6 +12,7 @@
 #include <vector>
 #include <memory>
 #include <array>
+#include <algorithm>
 
 #include "../test-assets/sound/sound.hpp"      
 #include "../test-assets/fonts/fonts.hpp"      
@@ -52,8 +53,8 @@ class Scene {
   virtual void draw(); 
   virtual void moveViewPortWASD();
 
-  void restartScene();
-  void handleGameFlags(); 
+  virtual void restartScene();
+  virtual void handleGameFlags(); 
 
   physics::Quadtree quadtree; 
 };
