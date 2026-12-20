@@ -39,7 +39,8 @@ public:
     virtual sf::Vector2f getDirectionVector() const { return sf::Vector2f(); }
     virtual float getSpeed() const { return 0.0f; }
     virtual sf::Vector2f getAcceleration() const { return sf::Vector2f(); }
-    bool getMoveState() const { return false; }
+    virtual bool getMoveState() const { return false; }
+    virtual bool isCentered() const { return false; } // true if the sprite's origin is at its center (used by collision)
 
     // draws sprite using window.draw(*sprite)
     virtual void draw(sf::RenderTarget& target, sf::RenderStates states) const override { if (visibleState && spriteCreated) target.draw(*spriteCreated, states); }
@@ -57,7 +58,10 @@ protected:
 class Animated : public virtual Sprite {
 public:
     explicit Animated( sf::Vector2f position, sf::Vector2f scale, std::weak_ptr<sf::Texture> texture, const std::vector<sf::IntRect> animationRects, unsigned const int indexMax,  const std::vector<std::weak_ptr<sf::Uint8[]>>& bitMask) 
-        : Sprite(position, scale, texture), animationRects(animationRects), indexMax(indexMax), bitMask(bitMask) {}
+        : Sprite(position, scale, texture), animationRects(animationRects), indexMax(indexMax), bitMask(bitMask) {
+        // show the first frame instead of the whole sprite sheet until the first animation change
+        if (!this->animationRects.empty() && spriteCreated) spriteCreated->setTextureRect(this->animationRects[0]);
+    }
     std::vector<sf::IntRect> const getAnimationRects() const { return animationRects; } 
     void setAnimation(std::vector<sf::IntRect> AnimationRects) { animationRects = AnimationRects; } 
     
@@ -81,6 +85,7 @@ protected:
 };
 
 class NonAnimated : public virtual Sprite { // add something inside later if necessary
+public:
     using Sprite::Sprite;
     ~NonAnimated() override{};
 };
@@ -129,7 +134,7 @@ public:
         : Sprite(position, scale, texture), speed(speed), acceleration(acceleration) {}
     ~NonStatic() override{}; 
 
-    bool getMoveState() const { return moveState; }
+    bool getMoveState() const override { return moveState; }
     void setMoveState(bool newState) { moveState = newState; }
     void changePosition(sf::Vector2f newPos) { position = newPos; }  
     void setSpeed(float newSpeed) { speed = newSpeed; } 

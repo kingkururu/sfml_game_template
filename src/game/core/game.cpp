@@ -21,6 +21,7 @@ GameManager::GameManager()
 void GameManager::runGame() {
     try {     
         loadScenes(); 
+        MetaComponents::clock.restart(); // don't count asset loading time as the first frame's deltaTime
 
         while (mainWindow.getWindow().isOpen()) {
             countTime();
@@ -31,7 +32,7 @@ void GameManager::runGame() {
         log_info("\tGame Ended\n"); 
             
     } catch (const std::exception& e) {
-        log_error("Exception in runGame: {}" + std::string(e.what())); 
+        log_error("Exception in runGame: " + std::string(e.what())); 
         mainWindow.getWindow().close(); 
     }
 }
@@ -63,9 +64,11 @@ void GameManager::handleEventInput() {
             return; 
         }
         if (event.type == sf::Event::Resized){ 
-            float aspectRatio = static_cast<float>(event.size.width) / event.size.height;
-            sf::FloatRect visibleArea(0.0f, 0.0f, Constants::VIEW_SIZE_X, Constants::VIEW_SIZE_X / aspectRatio);
-            MetaComponents::view = sf::View(visibleArea); 
+            if (event.size.height > 0) { // minimizing can report a height of 0
+                float aspectRatio = static_cast<float>(event.size.width) / event.size.height;
+                // keep the current center so resizing doesn't snap the camera back to (0, 0)
+                MetaComponents::view.setSize(Constants::VIEW_SIZE_X, Constants::VIEW_SIZE_X / aspectRatio);
+            }
         }
         if (event.type == sf::Event::KeyPressed) {
             switch (event.key.code) {
@@ -92,11 +95,30 @@ void GameManager::handleEventInput() {
             }
         }
         if (event.type == sf::Event::KeyReleased) {
-            FlagSystem::flagEvents.flagKeyReleased(); 
+            // only clear the key that was released so other held keys keep working
+            switch (event.key.code) {
+                case sf::Keyboard::A:
+                    FlagSystem::flagEvents.aPressed = false;
+                    break;
+                case sf::Keyboard::S:
+                    FlagSystem::flagEvents.sPressed = false;
+                    break;
+                case sf::Keyboard::W:
+                    FlagSystem::flagEvents.wPressed = false;
+                    break;
+                case sf::Keyboard::D:
+                    FlagSystem::flagEvents.dPressed = false;
+                    break;
+                case sf::Keyboard::B:
+                    FlagSystem::flagEvents.bPressed = false;
+                    break;
+                default:
+                    break;
+            }
         }
         if (event.type == sf::Event::MouseButtonPressed) {
             FlagSystem::flagEvents.mouseClicked = true;
-            sf::Vector2f worldPos = mainWindow.getWindow().mapPixelToCoords(sf::Mouse::getPosition(mainWindow.getWindow()), MetaComponents::view);
+            sf::Vector2f worldPos = mainWindow.getWindow().mapPixelToCoords({event.mouseButton.x, event.mouseButton.y}, MetaComponents::view);
             MetaComponents::mouseClickedPosition = static_cast<sf::Vector2i>(worldPos);
         }
     }

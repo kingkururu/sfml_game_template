@@ -12,6 +12,34 @@ namespace physics {
         log_info("Quadtree cleared.");
     }
 
+    void Quadtree::insert(Sprite* obj) {
+        try {
+            if (!obj) return;
+
+            if (!nodes.empty()) {
+                // Check which child node fully contains the object
+                for (auto& node : nodes) {
+                    if (node->contains(obj->returnSpritesShape().getGlobalBounds())) {
+                        node->insert(obj);
+                        log_info("Sprite inserted into child node.");
+                        return;
+                    }
+                }
+                // object straddles several children, so it stays in this node
+            }
+
+            objects.push_back(obj);
+            log_info("Sprite inserted into quadtree node.");
+
+            // split once this node holds too many objects
+            if (nodes.empty() && objects.size() > maxObjects && level < maxLevels) {
+                subdivide();
+            }
+        } catch (const std::exception& e) {
+            log_error("Error during insert: " + std::string(e.what()));
+        }
+    }
+
     std::vector<Sprite*> Quadtree::query(const sf::FloatRect& area) const {
         try {
             std::vector<Sprite*> result;
@@ -59,6 +87,7 @@ namespace physics {
                 log_info("Maximum level reached, cannot subdivide further.");
                 return;
             }
+            if (!nodes.empty()) return; // already subdivided
 
             float halfWidth = bounds.width / 2;
             float halfHeight = bounds.height / 2;
@@ -77,7 +106,7 @@ namespace physics {
             for (auto it = objects.begin(); it != objects.end(); ) {
                 bool inserted = false;
                 for (auto& node : nodes) {
-                    if (node->bounds.intersects((*it)->returnSpritesShape().getGlobalBounds())) {
+                    if (node->contains((*it)->returnSpritesShape().getGlobalBounds())) { // only move objects that fit entirely in one child
                         node->objects.push_back(*it);
                         it = objects.erase(it); // Remove object from the current node
                         inserted = true;
@@ -96,28 +125,30 @@ namespace physics {
 
     void Quadtree::update() {
         try {
-            for (auto& sprite : objects) {
-                // log_info("Updating quadtree at level " + std::to_string(level));
+            // pull every moving sprite out of the tree first (no iterator invalidation while re-inserting)
+            std::vector<Sprite*> movingSprites;
+            collectMovingSprites(movingSprites);
 
-                if (sprite->getMoveState()) {
-                    // Check which node the sprite was in
-                    for (auto& node : nodes) {
-                        if (node->contains(sprite->returnSpritesShape().getGlobalBounds())) {
-                            // Remove sprite from the old node
-                            node->objects.erase(std::remove(node->objects.begin(), node->objects.end(), sprite), node->objects.end());
-                            log_info("Sprite removed from old node at level " + std::to_string(node->level));
-                            break;
-                        }
-                    }
-
-                    // Insert the sprite back into the quadtree
-                    std::unique_ptr<Sprite> spritePtr(sprite);
-                    insert(spritePtr);
-                    log_info("Sprite updated and inserted into quadtree at level " + std::to_string(level));
-                }
+            // Insert the sprites back into the quadtree at their new positions (non-owning pointers)
+            for (auto* sprite : movingSprites) {
+                insert(sprite);
             }
         } catch (const std::exception& e) {
             log_error("Error during update at level " + std::to_string(level) + ": " + std::string(e.what()));
+        }
+    }
+
+    void Quadtree::collectMovingSprites(std::vector<Sprite*>& movingSprites) {
+        for (auto it = objects.begin(); it != objects.end(); ) {
+            if (*it && (*it)->getMoveState()) {
+                movingSprites.push_back(*it);
+                it = objects.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto& node : nodes) {
+            node->collectMovingSprites(movingSprites);
         }
     }
 
@@ -172,7 +203,12 @@ namespace physics {
     }
 
     sf::Vector2f jumpToSurface(float& elapsedTime, float speed, sf::Vector2f originalPos, sf::Vector2f acceleration){
-        static sf::Vector2f startPos = originalPos; // Save the start position
+        static sf::Vector2f startPos {}; // start position of the current jump
+        static bool jumpInProgress = false;
+        if (!jumpInProgress) { // Save the start position at the beginning of every jump, not only the first one
+            startPos = originalPos;
+            jumpInProgress = true;
+        }
         float jumpDuration = 0.4f; 
 
         // If elapsedTime is within jump duration
@@ -192,6 +228,7 @@ namespace physics {
             FlagSystem::flagEvents.spacePressed = false;
             elapsedTime = 0.0f;
             originalPos.y = startPos.y; // Reset to the initial position
+            jumpInProgress = false;
             // log_info("Jump done, "+ std::to_string(originalPos.x) + ", " + std::to_string(originalPos.y));
 
         }
@@ -255,6 +292,10 @@ namespace physics {
             // Standard case: objects have relative velocity, no relative acceleration
             if (velocityDot != 0) {
                 timeToClosestApproach = -positionVelocityDot / velocityDot;
+                if (timeToClosestApproach < 0) {
+                    std::cout << "Objects are moving apart; no collision possible." << std::endl;
+                    return false;
+                }
             } else {
                 std::cout << "No relative velocity detected; no collision possible." << std::endl;
                 return false;
@@ -283,13 +324,25 @@ namespace physics {
             float time1 = (-b - sqrtDiscriminant) / (2.0f * a);
             float time2 = (-b + sqrtDiscriminant) / (2.0f * a);
 
-            // Choose the smallest positive time
-            timeToClosestApproach = std::min(time1, time2);
+            // Choose the smallest non-negative time
+            if (time1 > time2) std::swap(time1, time2);
+            timeToClosestApproach = (time1 >= 0) ? time1 : time2;
             
             if (timeToClosestApproach < 0) {
                 std::cout << "Closest approach is in the past." << std::endl;
                 return false;
             }
+        }
+
+        // Check that the objects actually overlap at the closest approach (using half-diagonals of their bounds)
+        sf::Vector2f closestOffset = relativePosition + relativeVelocity * timeToClosestApproach
+                                     + 0.5f * relativeAcceleration * timeToClosestApproach * timeToClosestApproach;
+        float radius1 = 0.5f * std::sqrt(obj1Bounds.width * obj1Bounds.width + obj1Bounds.height * obj1Bounds.height);
+        float radius2 = 0.5f * std::sqrt(obj2Bounds.width * obj2Bounds.width + obj2Bounds.height * obj2Bounds.height);
+        float radiusSum = radius1 + radius2;
+        if (closestOffset.x * closestOffset.x + closestOffset.y * closestOffset.y > radiusSum * radiusSum) {
+            std::cout << "Objects pass each other without colliding." << std::endl;
+            return false;
         }
 
         // Store the calculated time of closest approach
@@ -313,11 +366,26 @@ namespace physics {
     }
 
     bool pixelPerfectCollision( const std::shared_ptr<sf::Uint8[]>& bitmask1, const sf::Vector2f& position1, const sf::Vector2f& size1,
-                                const std::shared_ptr<sf::Uint8[]>& bitmask2, const sf::Vector2f& position2, const sf::Vector2f& size2) {
+                                const std::shared_ptr<sf::Uint8[]>& bitmask2, const sf::Vector2f& position2, const sf::Vector2f& size2,
+                                const sf::Vector2f& scale1, const sf::Vector2f& scale2) {
 
-        // Helper function to get the pixel index in the bitmask
-        auto getPixelIndex = [](const sf::Vector2f& size, int x, int y) -> int {
-            return (y * static_cast<int>(size.x) + x) * 4; // Each pixel has 4 bytes (RGBA)
+        if (!bitmask1 || !bitmask2) {
+            log_warning("Missing bitmask in pixel perfect collision");
+            return false;
+        }
+
+        // Helper function to read one pixel from a bitmask made by Constants::createBitmask (1 bit per pixel, LSB first).
+        // size is the sprite's on-screen size; dividing by scale maps it back to the unscaled texture pixels of the bitmask
+        auto isPixelSolid = [](const std::shared_ptr<sf::Uint8[]>& bitmask, const sf::Vector2f& size, const sf::Vector2f& scale, float worldX, float worldY) -> bool {
+            float scaleX = std::abs(scale.x) > 0.0f ? std::abs(scale.x) : 1.0f;
+            float scaleY = std::abs(scale.y) > 0.0f ? std::abs(scale.y) : 1.0f;
+            int width = static_cast<int>(std::lround(size.x / scaleX));
+            int height = static_cast<int>(std::lround(size.y / scaleY));
+            int x = static_cast<int>(std::floor(worldX / scaleX));
+            int y = static_cast<int>(std::floor(worldY / scaleY));
+            if (x < 0 || y < 0 || x >= width || y >= height) return false;
+            int bitIndex = y * width + x;
+            return (bitmask[bitIndex / 8] >> (bitIndex % 8)) & 1;
         };
 
         // Calculate the overlapping area between the two objects
@@ -332,18 +400,14 @@ namespace physics {
         // Check each pixel in the overlapping area
         for (int y = static_cast<int>(top); y < static_cast<int>(bottom); ++y) {
             for (int x = static_cast<int>(left); x < static_cast<int>(right); ++x) {
-                // Calculate the position in each bitmask
-                int x1 = x - static_cast<int>(position1.x);
-                int y1 = y - static_cast<int>(position1.y);
-                int x2 = x - static_cast<int>(position2.x);
-                int y2 = y - static_cast<int>(position2.y);
+                // Calculate the position inside each sprite (sampling the pixel center)
+                float x1 = x + 0.5f - position1.x;
+                float y1 = y + 0.5f - position1.y;
+                float x2 = x + 0.5f - position2.x;
+                float y2 = y + 0.5f - position2.y;
 
-                // Get the index of the pixel in each bitmask
-                int index1 = getPixelIndex(size1, x1, y1);
-                int index2 = getPixelIndex(size2, x2, y2);
-
-                // Check if the pixels' values are non-zero (i.e., not transparent)
-                if (bitmask1[index1] == 1 && bitmask2[index2] == 1) {
+                // Check if both pixels are non-transparent
+                if (isPixelSolid(bitmask1, size1, scale1, x1, y1) && isPixelSolid(bitmask2, size2, scale2, x2, y2)) {
                 // std::cout << "Collision detected at pixel (" << x << ", " << y << ")" << std::endl;
                     return true; // Collision detected
                 }

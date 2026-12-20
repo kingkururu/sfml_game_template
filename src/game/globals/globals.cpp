@@ -49,6 +49,7 @@ namespace SpriteComponents {
 namespace Constants {
     // make random position function (random from upper right corner)
     sf::Vector2f makeRandomPosition(){
+        if (SCREEN_WIDTH < 2) return {0.0f, 0.0f}; // config not loaded; avoid modulo by zero
         float xPos = static_cast<float>(SCREEN_WIDTH - std::rand() % static_cast<int>(SCREEN_WIDTH / 2));
         float yPos = 0.0f;
         return sf::Vector2f{ xPos, yPos }; 
@@ -143,17 +144,20 @@ namespace Constants {
     }
 
     void printBitmaskDebug(const std::shared_ptr<sf::Uint8[]>& bitmask, unsigned int width, unsigned int height) {
-        unsigned int bitmaskSize = (width * height + 7) / 8;
-        
+        if (!bitmask) {
+            log_warning("\tunable to print bitmask ( bitmask is empty )");
+            return;
+        }
+
         std::stringstream bitmaskStream; // Use a stringstream to accumulate the bitmask output
 
-        for (unsigned int i = 0; i < bitmaskSize; ++i) {
-            for (int bit = 7; bit >= 0; --bit) { // Print bits from high to low
-                bitmaskStream << ((bitmask[i] & (1 << bit)) ? '1' : '0');
+        // walk pixel by pixel using the same bit layout as createBitmask (LSB first)
+        for (unsigned int y = 0; y < height; ++y) {
+            for (unsigned int x = 0; x < width; ++x) {
+                unsigned int bitIndex = y * width + x;
+                bitmaskStream << ((bitmask[bitIndex / 8] & (1 << (bitIndex % 8))) ? '1' : '0');
             }
-            if ((i + 1) % (width / 8) == 0) { // New line after each row
-                bitmaskStream << std::endl;
-            }
+            bitmaskStream << std::endl; // New line after each row
         }
         
         // Log the accumulated bitmask

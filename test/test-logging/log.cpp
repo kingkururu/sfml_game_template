@@ -40,14 +40,15 @@ private:
 
 class AsyncLogger {
 public:
-    AsyncLogger() : logging_thread_(&AsyncLogger::processLogQueue, this), stop_thread_(false) {}
+    AsyncLogger() : stop_thread_(false), logging_thread_(&AsyncLogger::processLogQueue, this) {}
 
     ~AsyncLogger() {
-        stop_thread_ = true;
+        // stop the queue first so the worker drains every pending message before exiting
         log_queue_.stop();
         if (logging_thread_.joinable()) {
             logging_thread_.join();
         }
+        stop_thread_ = true;
     }
 
     void log(const std::string& message, spdlog::level::level_enum level) {
@@ -73,25 +74,9 @@ private:
     }
 
     LogQueue log_queue_;
+    std::atomic<bool> stop_thread_; // must be declared (and initialized) before the thread that reads it
     std::thread logging_thread_;
-    std::atomic<bool> stop_thread_;
 };
-
-// Singleton instance for AsyncLogger
-inline AsyncLogger asyncLogger;
-
-// Logging helper functions
-void log_info(const std::string& message) {
-    asyncLogger.log(message, spdlog::level::info);
-}
-
-void log_warning(const std::string& message) {
-    asyncLogger.log(message, spdlog::level::warn);
-}
-
-void log_error(const std::string& message) {
-    asyncLogger.log(message, spdlog::level::err);
-}
 
 // Logging initialization and cleanup
 void init_logging() {
@@ -136,6 +121,22 @@ public:
 };
 
 // Global instance to manage logging lifecycle
-inline LoggerManager loggerManager;
+static LoggerManager loggerManager;
+
+// Singleton instance for AsyncLogger (declared after loggerManager so it is destroyed first and can flush)
+static AsyncLogger asyncLogger;
+
+// Logging helper functions
+void log_info(const std::string& message) {
+    asyncLogger.log(message, spdlog::level::info);
+}
+
+void log_warning(const std::string& message) {
+    asyncLogger.log(message, spdlog::level::warn);
+}
+
+void log_error(const std::string& message) {
+    asyncLogger.log(message, spdlog::level::err);
+}
 
 #endif // ENABLE_LOGGING

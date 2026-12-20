@@ -15,6 +15,7 @@
 // Scene constructure sets up window and sprite respawn times 
 Scene::Scene( sf::RenderWindow& gameWindow ) : window(gameWindow) { 
     MetaComponents::view = sf::View(Constants::VIEW_RECT); 
+    MetaComponents::view.setCenter(Constants::VIEW_INITIAL_CENTER); 
     log_info("scene made"); 
 }
 
@@ -26,15 +27,18 @@ void Scene::runScene() {
     respawnAssets();
     handleGameEvents();
     updateDrawablesVisibility();
+    deleteInvisibleSprites();
     handleGameFlags();
+    handleSceneFlags();
     update();
     draw();
 }
 
 void Scene::draw(){
     window.clear(sf::Color::Black);
+    window.setView(MetaComponents::view); // apply camera movement / resizing
 
-     auto drawAnythingVisible = [&](auto& drawable) {
+     [[maybe_unused]] auto drawAnythingVisible = [&](auto& drawable) {
             if (drawable && drawable->getVisibleState()) window.draw(*drawable);
         };
 

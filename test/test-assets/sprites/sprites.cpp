@@ -69,17 +69,21 @@ Background::Background(sf::Vector2f position, sf::Vector2f scale, std::weak_ptr<
         spriteCreated3->setScale(scale);
         spriteCreated3->setPosition(position.x, position.y + tex->getSize().y * scale.y);
 
-        // initially position background sprite2 to the down side (off screen)
+        // initially position background sprite4 diagonally (right and down, off screen) to fill the corner gap
         spriteCreated4 = std::make_unique<sf::Sprite>(*tex);
         spriteCreated4->setScale(scale);
-        spriteCreated4->setPosition(position.x, position.y);
+        spriteCreated4->setPosition(position.x + tex->getSize().x * scale.x, position.y + tex->getSize().y * scale.y);
 
         log_info("Background created");    
     }
 }
  
-// Updates the background to move in a specified direction; need to fix it later cus the forth sprite doesn't wrap properly 
+// Updates the background to move in a specified direction; all four copies wrap around the view 
 void Background::updateBackground(float speed, SpriteComponents::Direction primaryDirection, SpriteComponents::Direction secondaryDirection) {
+    if (!spriteCreated || !spriteCreated2 || !spriteCreated3 || !spriteCreated4) {
+        log_warning("\tUnable to update background because background sprites don't exist");
+        return;
+    }
     // Get the global bounds of the view
     sf::FloatRect viewBounds(
         MetaComponents::view.getCenter().x - MetaComponents::view.getSize().x / 2,
@@ -114,34 +118,36 @@ void Background::updateBackground(float speed, SpriteComponents::Direction prima
     }
 
     // Move all background sprites by the calculated offsets
-    spriteCreated->move(offsetX, offsetY);
-    spriteCreated2->move(offsetX, offsetY);
-    spriteCreated3->move(offsetX, offsetY);
+    // the four copies form a 2x2 grid (1 = base, 2 = right, 3 = below, 4 = diagonal) that always covers the view
+    std::unique_ptr<sf::Sprite>* backgroundSprites[] = { &spriteCreated, &spriteCreated2, &spriteCreated3, &spriteCreated4 };
 
     float width = spriteCreated->getGlobalBounds().width; 
     float height = spriteCreated->getGlobalBounds().height; 
-    sf::Vector2f position1 = spriteCreated->getPosition(); 
-    sf::Vector2f position2 = spriteCreated2->getPosition(); 
-    sf::Vector2f position3 = spriteCreated3->getPosition(); 
-    
-    // horizontal wrapping
-    if (position1.x + width < viewBounds.left) spriteCreated->setPosition(position2.x + width, position1.y);
-    if (position2.x + width < viewBounds.left) spriteCreated2->setPosition(position1.x + width, position2.y);
-    if (position1.x > viewBounds.left + viewBounds.width) spriteCreated->setPosition(position2.x - width, position1.y);
-    if (position2.x > viewBounds.left + viewBounds.width) spriteCreated2->setPosition(position1.x - width, position2.y);
 
-    // vertical wrapping 
-    if (position1.y + height < viewBounds.top) spriteCreated->setPosition(position1.x, position3.y + height);
-    if (position3.y + height < viewBounds.top) spriteCreated3->setPosition(position3.x, position1.y + height);
-    if (position1.y > viewBounds.top + viewBounds.height) spriteCreated->setPosition(position1.x, position3.y - height);
-    if (position3.y > viewBounds.top + viewBounds.height) spriteCreated3->setPosition(position3.x, position1.y - height);
+    for (auto* backgroundSprite : backgroundSprites) {
+        if (!*backgroundSprite) continue;
+        sf::Sprite& sprite = **backgroundSprite;
+        sprite.move(offsetX, offsetY);
+
+        sf::Vector2f position = sprite.getPosition(); 
+
+        // horizontal wrapping: jump over the other column of the grid
+        if (position.x + width < viewBounds.left) position.x += 2 * width;
+        else if (position.x > viewBounds.left + viewBounds.width) position.x -= 2 * width;
+
+        // vertical wrapping: jump over the other row of the grid
+        if (position.y + height < viewBounds.top) position.y += 2 * height;
+        else if (position.y > viewBounds.top + viewBounds.height) position.y -= 2 * height;
+
+        sprite.setPosition(position);
+    }
 }
 
 sf::FloatRect Background::getViewBounds(sf::Sprite& spriteNum) const {
     return {
         spriteNum.getGlobalBounds().left, 
-        spriteNum.getGlobalBounds().width, 
         spriteNum.getGlobalBounds().top, 
+        spriteNum.getGlobalBounds().width, 
         spriteNum.getGlobalBounds().height
     }; 
 }
@@ -157,16 +163,16 @@ void Background::draw(sf::RenderTarget& target, sf::RenderStates states) const {
         if (spriteCreated3) {
             target.draw(*spriteCreated3, states);
         }
-        // if (spriteCreated4) {
-        //     target.draw(*spriteCreated4, states);
-        // }
+        if (spriteCreated4) {
+            target.draw(*spriteCreated4, states);
+        }
     }
 }
 
 // sets cut-out rect for sprite animation 
 void Animated::setRects(int animNum){
     try {
-        if (animNum < 0 || animNum > indexMax) {
+        if (animNum < 0 || animNum >= indexMax || animNum >= static_cast<int>(animationRects.size())) {
             throw std::out_of_range("Animation index out of range.");
         }
         spriteCreated->setTextureRect(animationRects[animNum]);    
@@ -197,8 +203,8 @@ void Animated::changeAnimation() {
 
 float Animated::getRadius() const {
     if (!spriteCreated) {
-        return 0.0f;  
         log_warning("\tUnable to get sprite's radius because sprite doesn't exist"); 
+        return 0.0f;  
     }
     sf::IntRect rect = getRects();  // Retrieve the sf::IntRect for the sprite
     
@@ -222,7 +228,6 @@ void Sprite::updateVisibility() {
             setVisibleState(false);
             log_info("Sprite moved out of bounds and is no longer visible.");
         }
-        log_info("Sprite position updated to (" + std::to_string(position.x) + ", " + std::to_string(position.y) + ")");
     }
     catch (const std::exception& e) {
         log_error("Error in updating position: " + std::string(e.what()));
@@ -254,7 +259,7 @@ std::shared_ptr<sf::Uint8[]> const Animated::getBitmask(size_t index) const {
     } 
     catch (const std::exception& e) {
         log_error("Error in getBitmask: " + std::string(e.what()) + " | Requested index: " + std::to_string(index));
-        throw;
+        return nullptr; // sprites without bitmasks are still valid for non pixel-perfect collisions
     }
 }
 
@@ -278,7 +283,7 @@ void Player::changeAnimation() {
                 // Update animation index based on 'A' key press
                 if (FlagSystem::flagEvents.aPressed) {
                     prevTurnBool = false;
-                    currentIndex = 6 + (currentIndex - 6 + 1) % 6; // Range 6 to 11
+                    currentIndex = 6 + (currentIndex + 1) % 6; // Range 6 to 11 (also correct when coming from the 0-5 range)
                 } else {
                     prevTurnBool = true;
                     currentIndex = (currentIndex + 1) % 6; // Range 0 to 5

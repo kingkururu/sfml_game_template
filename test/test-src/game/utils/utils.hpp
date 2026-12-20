@@ -8,6 +8,8 @@
 
 #include <vector>
 #include <memory>
+#include <algorithm>
+#include <iterator>
 
 /* utils namespace includes a convertToWeakPtrVector to convert shared_ptr vectors into weak_ptr vectors */
 namespace utils {

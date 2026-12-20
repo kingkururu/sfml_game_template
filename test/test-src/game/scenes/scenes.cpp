@@ -9,6 +9,7 @@
 // Scene constructure sets up window and sprite respawn times 
 Scene::Scene( sf::RenderWindow& gameWindow ) : window(gameWindow), quadtree(0.0f, 0.0f, Constants::WORLD_WIDTH, Constants::WORLD_HEIGHT){ 
     MetaComponents::view = sf::View(Constants::VIEW_RECT); 
+    MetaComponents::view.setCenter(Constants::VIEW_INITIAL_CENTER); 
     log_info("scene made"); 
 }
 
@@ -31,6 +32,7 @@ void Scene::runScene() {
 
 void Scene::draw(){
     window.clear(sf::Color::Black);
+    window.setView(MetaComponents::view); // apply camera movement / resizing
     window.display(); 
  }
 
@@ -99,10 +101,12 @@ void gamePlayScene::createAssets() {
         button1->setRects(0); 
         
         // Initialize individual Tiles in the array
-        for (int i = 0; i < Constants::TILES_NUMBER; ++i) {
+        // only make tiles that have a rect and bitmask (both are empty if the tileset failed to load)
+        size_t tileCount = std::min({static_cast<size_t>(Constants::TILES_NUMBER), Constants::TILES_SINGLE_RECTS.size(), Constants::TILES_BITMASKS.size()});
+        for (size_t i = 0; i < tileCount; ++i) {
             tiles1.at(i) = std::make_shared<Tile>(Constants::TILES_SCALE, Constants::TILES_TEXTURE, Constants::TILES_SINGLE_RECTS[i], Constants::TILES_BITMASKS[i], Constants::TILES_BOOLS[i]); 
         }
-        tileMap1 = std::make_unique<TileMap>(tiles1.data(), Constants::TILES_NUMBER, Constants::TILEMAP_WIDTH, Constants::TILEMAP_HEIGHT, Constants::TILE_WIDTH, Constants::TILE_HEIGHT, Constants::TILEMAP_FILEPATH, Constants::TILEMAP_POSITION); 
+        tileMap1 = std::make_unique<TileMap>(tiles1.data(), static_cast<unsigned int>(tileCount), Constants::TILEMAP_WIDTH, Constants::TILEMAP_HEIGHT, Constants::TILE_WIDTH, Constants::TILE_HEIGHT, Constants::TILEMAP_FILEPATH, Constants::TILEMAP_POSITION); 
 
         playerJumpSound = std::make_unique<SoundClass>(Constants::PLAYERJUMP_SOUNDBUFF, Constants::PLAYERJUMPSOUND_VOLUME); 
           
@@ -149,7 +153,7 @@ void gamePlayScene::handleInput() {
 }
 
 void gamePlayScene::handleMouseClick() {    
-    if (FlagSystem::flagEvents.mouseClicked) {
+    if (FlagSystem::flagEvents.mouseClicked && player && button1) {
         if (button1->getVisibleState() && 
             physics::collisionHelper(button1, MetaComponents::mouseClickedPosition_f)) {
             log_info("button clicked");
@@ -163,12 +167,13 @@ void gamePlayScene::handleMouseClick() {
         }
         if (FlagSystem::gameScene1Flags.playerFalling){
             player->changePosition(Constants::SPRITE1_POSITION); 
+            player->updatePos(); // move the drawn sprite too, not just the stored position
         }
     }
 }
 
 void gamePlayScene::handleSpaceKey() {
-    if (FlagSystem::flagEvents.spacePressed) {
+    if (FlagSystem::flagEvents.spacePressed && player) {
         if (player->getMoveState() && !FlagSystem::gameScene1Flags.playerFalling) {
             physics::spriteMover(player, physics::jump, MetaComponents::spacePressedElapsedTime, Constants::SPRITE1_JUMP_ACCELERATION);
             MetaComponents::view.move(3, 0);
@@ -177,6 +182,7 @@ void gamePlayScene::handleSpaceKey() {
 }
 
 void gamePlayScene::handleMovementKeys() {
+    if (!player || !tileMap1 || !background) return;
     sf::FloatRect background1Bounds = background->getViewBounds(background->returnSpritesShape());
     sf::FloatRect background2Bounds = background->getViewBounds(background->returnSpritesShape2());
     sf::FloatRect viewBounds = MetaComponents::getViewBounds();
@@ -212,14 +218,15 @@ void gamePlayScene::handleMovementKeys() {
 
 // Keeps sprites inside screen bounds, checks for collisions, update scores, and sets flagEvents.gameEnd to true in an event of collision 
 void gamePlayScene::handleGameEvents() { 
-    if (player) physics::spriteMover(player, physics::moveRight); 
+    if (!player || !tileMap1) return;
+    physics::spriteMover(player, physics::moveRight); 
 
     FlagSystem::gameScene1Flags.playerFalling = !physics::collisionHelper(player, tileMap1) && !FlagSystem::gameScene1Flags.playerJumping; // player must be not colliding with the tilemap, and it must not be jumping
     FlagSystem::gameScene1Flags.playerJumping = (MetaComponents::spacePressedElapsedTime > 0); 
 } 
 
 void gamePlayScene::handleSceneFlags(){
-    if(FlagSystem::gameScene1Flags.playerFalling) physics::spriteMover(player, physics::freeFall); 
+    if(player && FlagSystem::gameScene1Flags.playerFalling) physics::spriteMover(player, physics::freeFall); 
 }
 
 void gamePlayScene::update() {
@@ -241,6 +248,7 @@ void gamePlayScene::update() {
 }
 
 void gamePlayScene::updateEntityStates(){ // manually change the sprite's state
+    if (!player) return;
     player->setJumpingState(FlagSystem::gameScene1Flags.playerJumping);
     player->setFallingState(FlagSystem::gameScene1Flags.playerFalling); 
 }
@@ -252,6 +260,7 @@ void gamePlayScene::changeAnimation(){ // change animation for sprites. change a
 }
 
 void gamePlayScene::updatePlayerAndView() {
+    if (!player) return;
     if(player->getJumpingState() || player->getFallingState()) return; // don't make the view focus on player if player is jumping or falling
 
     // Calculate the center of the view based on the player's position

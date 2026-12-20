@@ -31,9 +31,9 @@ class Scene {
   virtual ~Scene() = default; 
 
   // base functions inside scene
-  void runScene();  
-  void restartScene();
-  void handleGameFlags(); 
+  virtual void runScene();  
+  virtual void restartScene();
+  virtual void handleGameFlags(); 
 
   // blank templates here
   virtual void createAssets(){}; 
